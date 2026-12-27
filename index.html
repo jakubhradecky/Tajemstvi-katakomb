@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Tajemství Katakomb</title>
+  <style>
+    :root { --bg:#120d08; --gold:#f4c44e; --gold2:#ffe28a; --text:#f7ebd2; --muted:#bfa57a; --danger:#d9483b; --ok:#38b778; }
+    * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+    html,body { margin:0; height:100%; background:radial-gradient(circle at top,#281a0f 0%,var(--bg) 70%); color:var(--text); font-family:system-ui,-apple-system,sans-serif; overflow:hidden; }
+    .app { display:flex; flex-direction:column; height:100dvh; max-width:560px; margin:0 auto; background:linear-gradient(180deg,#1b120b,#110b06); }
+    header { display:flex; justify-content:space-between; gap:6px; padding:calc(env(safe-area-inset-top) + 8px) 10px 8px; background:rgba(25,16,9,.96); border-bottom:1px solid rgba(244,196,78,.25); flex-wrap:wrap; }
+    .hud { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+    .pill { padding:4px 8px; border-radius:999px; background:rgba(255,255,255,.06); border:1px solid rgba(244,196,78,.22); font-size:12px; font-weight:600; }
+    .pill.urgent { background:rgba(217,72,59,.22); border-color:var(--danger); color:#ff9d94; }
+    .btn { border:1px solid rgba(244,196,78,.35); background:linear-gradient(180deg,#4b321b,#2c1c0f); color:var(--gold2); border-radius:10px; padding:6px 10px; font-size:12px; font-weight:700; cursor:pointer; }
+    .btn.primary { background:linear-gradient(180deg,#f4c44e,#b87c18); color:#1a1005; border-color:var(--gold2); }
+    .btn.ok { background:linear-gradient(180deg,#38b778,#1e7c4d); color:#fff; }
+    .stage { position:relative; flex:1; overflow:hidden; background:linear-gradient(180deg,#3c2918 0%,#24170c 68%,#6d5232 68%,#4d371f 100%); }
+    .track { position:relative; height:100%; width:1400px; transition:transform .5s ease; }
+    .portal { position:absolute; bottom:32%; width:112px; height:158px; border-radius:56px 56px 8px 8px; background:linear-gradient(180deg,#1b1109,#0b0603); border:3px solid var(--gold); display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:10px 6px; cursor:pointer; }
+    .explorer { position:absolute; bottom:24%; left:72px; font-size:48px; z-index:5; }
+    .bar { padding:12px; background:#181009; border-top:1px solid rgba(244,196,78,.22); display:flex; flex-direction:column; gap:8px; }
+    .enter { width:100%; padding:14px; font-size:16px; border-radius:14px; }
+    .meta { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
+    .backdrop { position:fixed; inset:0; background:rgba(6,4,2,.84); display:none; align-items:center; justify-content:center; padding:14px; z-index:30; }
+    .backdrop.open { display:flex; }
+    .modal { width:100%; max-width:500px; max-height:90dvh; overflow-y:auto; background:linear-gradient(180deg,#2b1d11,#191009); border:2px solid var(--gold); border-radius:18px; padding:16px; }
+    .choices { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:12px 0; }
+    .choice { background:rgba(255,255,255,.05); border:2px solid rgba(244,196,78,.28); border-radius:12px; padding:12px 8px; font-size:20px; color:var(--text); cursor:pointer; }
+    .choice.glow { border-color:var(--gold2); box-shadow:0 0 14px rgba(255,226,138,.8); }
+    .mem { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:12px 0; }
+    .card { aspect-ratio:1; border-radius:10px; background:#3d2917; border:1px solid var(--gold); font-size:22px; color:var(--text); cursor:pointer; }
+    .card.open,.card.ok { background:#f4c44e; color:#1c1208; }
+    .toast { position:fixed; top:74px; left:50%; transform:translateX(-50%); background:#2b1d11; border:1px solid var(--gold); color:var(--gold2); padding:8px 14px; border-radius:999px; font-size:13px; font-weight:700; display:none; z-index:60; }
+    .toast.show { display:block; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="hud">
+        <span class="pill" id="hudLevel">Úroveň 1/500</span>
+        <span class="pill" id="hudLives">☥☥☥</span>
+        <span class="pill" id="hudTimer">60s</span>
+        <span class="pill" id="hudHints">𓂀 0</span>
+      </div>
+      <div class="hud">
+        <button class="btn" id="btnAd">Reklama +☥</button>
+        <button class="btn" id="btnFriends">Přátelé</button>
+      </div>
+    </header>
+    <main class="stage">
+      <div class="track" id="track">
+        <div class="explorer" id="explorer">🧭</div>
+      </div>
+    </main>
+    <section class="bar">
+      <button class="btn primary enter" id="btnEnter">Vybrat přezdívku a vstoupit</button>
+      <div class="meta">
+        <span id="metaPlayer">Hráč: —</span>
+        <span id="metaDiff">Obtížnost: I</span>
+        <span id="metaScore">Skóre: 0</span>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast"></div>
+  <div class="backdrop" id="backdrop"><div class="modal" id="modal"></div></div>
+  <script>
+    const MAX_LEVEL = 500, KEY = 'tajemstvi_katakomb_v2';
+    const def = { nickname:'', level:1, score:0, lives:3, hints:0, timeLeft:60, bossSub:0, errors:0, friends:[] };
+    let state = (() => { try { return { ...def, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...def }; } })();
+    let timerId = null, puzzle = null, lastType = '';
+    const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
+    const toast = m => { const e = document.getElementById('toast'); e.textContent = m; e.classList.add('show'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('show'), 2000); };
+    const isBoss = l => l % 100 === 0, isHard = l => l % 10 === 0;
+    const diffLabel = l => l >= 400 ? 'V (Mistr)' : l >= 250 ? 'IV (Těžká)' : l >= 120 ? 'III (Pokročilá)' : l >= 40 ? 'II (Střední)' : 'I (Základní)';
+
+    function buildWall() {
+      const track = document.getElementById('track');
+      track.querySelectorAll('.portal').forEach(n => n.remove());
+      const start = Math.max(1, state.level - 1);
+      for (let i = 0; i < 10 && start + i <= MAX_LEVEL; i++) {
+        const l = start + i, p = document.createElement('div');
+        p.className = 'portal'; p.style.left = (150 + i * 124) + 'px';
+        p.innerHTML = `<div style="font-size:11px;font-weight:800;color:var(--gold2)">${isBoss(l)?'👑 ':isHard(l)?'🔥 ':''}Katakomba ${l}</div><div style="font-size:28px">${l<state.level?'🔓':'🚪'}</div><div style="font-size:10px;color:var(--muted)">${isBoss(l)?'5 úkolů':isHard(l)?'Těžká':'Úkol'}</div>`;
+        p.onclick = () => startLevel(l); track.appendChild(p);
+      }
+      track.style.transform = `translateX(${-Math.max(0,(state.level-2)*124)}px)`;
+    }
+
+    function hud() {
+      document.getElementById('hudLevel').textContent = `Úroveň ${state.level}/${MAX_LEVEL}`;
+      document.getElementById('hudLives').textContent = '☥'.repeat(Math.max(0, state.lives)) || '0';
+      const t = document.getElementById('hudTimer'); t.textContent = `${state.timeLeft}s`; t.classList.toggle('urgent', state.timeLeft <= 10);
+      document.getElementById('hudHints').textContent = `𓂀 ${state.hints}`;
+      document.getElementById('metaPlayer').textContent = `Hráč: ${state.nickname || 'Nezadáno'}`;
+      document.getElementById('metaDiff').textContent = `Obtížnost: ${diffLabel(state.level)}`;
+      document.getElementById('metaScore').textContent = `Skóre: ${state.score}`;
+      document.getElementById('btnEnter').textContent = state.nickname ? `Vstoupit do katakomby ${state.level}` : 'Vybrat přezdívku a vstoupit';
+    }
+
+    function genPuzzle(lvl) {
+      const types = ['talisman','maze','symbol','memory','sequence','math','odd'];
+      const pool = types.filter(t => t !== lastType);
+      const type = pool[Math.floor(Math.random() * pool.length)];
+      lastType = type;
+      const glyphs = ['𓂀','☥','𓃭','𓆣','𓇳','𓋹','𓏏','𓐍'];
+
+      if (type === 'memory') {
+        const chosen = glyphs.slice(0, lvl >= 100 ? 4 : 3);
+        return { type, title:'Pečetní pexeso', cards:[...chosen,...chosen].map((sym,id)=>({id,sym,open:false,ok:false})).sort(()=>Math.random()-.5), first:null, lock:false };
+      }
+      const correct = Math.floor(Math.random() * 3);
+      if (type === 'sequence') {
+        const a = glyphs[lvl % glyphs.length], b = glyphs[(lvl + 3) % glyphs.length];
+        const dist = glyphs.filter(g => g !== a && g !== b).sort(() => Math.random() - .5).slice(0, 3);
+        dist[correct] = b;
+        return { type:'choice', title:'Posvátná posloupnost', prompt:`Co následuje: ${a} – ${b} – ${a} – ?`, options:dist, correct };
+      }
+      if (type === 'math') {
+        const scale = lvl >= 150 ? 12 : lvl >= 50 ? 7 : 4;
+        const x = 2 + Math.floor(Math.random() * scale), y = 1 + Math.floor(Math.random() * scale), ans = x + y;
+        const opts = [ans + 1, Math.max(1, ans - 2), ans].sort(() => Math.random() - .5);
+        return { type:'choice', title:'Chrám počtů', prompt:`Kolik je ☥ (${x}) + 𓂀 (${y})?`, options:opts.map(String), correct:opts.indexOf(ans) };
+      }
+      if (type === 'odd') {
+        const opts = ['🕯️','🕯️','🕯️']; opts[correct] = '🐍';
+        return { type:'choice', title:'Hledání vetřelce', prompt:'Který předmět do komory nepatří?', options:opts, correct };
+      }
+      if (type === 'talisman') {
+        const base = glyphs[lvl % glyphs.length], alt = glyphs[(lvl + 2) % glyphs.length];
+        return { type:'choice', title:'Rozdíl v talismanu', prompt:'Vyber jiný talisman:', options:[0,1,2].map(i=>i===correct?base+alt:base+base), correct };
+      }
+      if (type === 'maze') {
+        const dirs = ['🧭 Sever','🕯️ Východ','🏛️ Západ','🔥 Jih'].sort(()=>Math.random()-.5).slice(0,3);
+        return { type:'choice', title:'3 cesty katakombou', prompt:'Která chodba vede bezpečně dál?', options:dirs, correct };
+      }
+      const target = glyphs[(lvl + state.bossSub + Math.floor(Math.random()*4)) % glyphs.length];
+      return { type:'choice', title:'Chybějící hieroglyf', prompt:`Najdi znak ${target}:`, options:[0,1,2].map(i=>i===correct?target:glyphs[(i+4)%glyphs.length]), correct };
+    }
+
+    function startLevel(lvl) {
+      if (!state.nickname) return openNick();
+      if (state.lives <= 0) return openAd(true);
+      state.level = lvl; state.bossSub = 0; state.errors = 0; state.timeLeft = 60;
+      save(); buildWall(); hud(); openPuzzle();
+      clearInterval(timerId);
+      timerId = setInterval(() => { state.timeLeft--; hud(); if (state.timeLeft <= 0) { clearInterval(timerId); loseLife('Vypršel čas!'); } }, 1000);
+    }
+
+    function openPuzzle() {
+      puzzle = genPuzzle(state.level);
+      const bd = document.getElementById('backdrop'), m = document.getElementById('modal');
+      const body = puzzle.type === 'memory'
+        ? `<div class="mem">${puzzle.cards.map(c=>`<button class="card" data-id="${c.id}">?</button>`).join('')}</div>`
+        : `<p style="color:var(--muted)">${puzzle.prompt}</p><div class="choices">${puzzle.options.map((o,i)=>`<button class="choice" data-i="${i}">${o}</button>`).join('')}</div>`;
+      m.innerHTML = `<div style="display:flex;justify-content:space-between;gap:8px"><strong>${puzzle.title}${isBoss(state.level)?` (${state.bossSub+1}/5)`:''}</strong><button class="btn" id="btnHint" ${state.hints<=0?'disabled':''}>𓂀 (${state.hints})</button></div>${body}<button class="btn" id="btnClose" style="width:100%;margin-top:8px">Zpět</button>`;
+      bd.classList.add('open');
+      document.getElementById('btnClose').onclick = () => { clearInterval(timerId); bd.classList.remove('open'); };
+      document.getElementById('btnHint').onclick = () => {
+        if (state.hints <= 0) return; state.hints--; save(); hud();
+        if (puzzle.type === 'memory') {
+          const btns = m.querySelectorAll('.card');
+          btns.forEach((b,i)=>{ b.textContent=puzzle.cards[i].sym; b.classList.add('open'); });
+          setTimeout(()=>btns.forEach((b,i)=>{ if(!puzzle.cards[i].ok){b.textContent='?';b.classList.remove('open');} }),1400);
+        } else m.querySelector(`.choice[data-i="${puzzle.correct}"]`)?.classList.add('glow');
+      };
+      if (puzzle.type === 'memory') {
+        m.querySelectorAll('.card').forEach(b => b.onclick = () => {
+          if (puzzle.lock) return;
+          const c = puzzle.cards[Number(b.dataset.id)];
+          if (c.open || c.ok) return;
+          c.open = true; b.textContent = c.sym; b.classList.add('open');
+          if (puzzle.first === null) { puzzle.first = c.id; return; }
+          const f = puzzle.cards[puzzle.first]; puzzle.first = null;
+          if (f.sym === c.sym) { f.ok = c.ok = true; if (puzzle.cards.every(x=>x.ok)) solved(); }
+          else { puzzle.lock = true; setTimeout(()=>{ f.open=c.open=false; m.querySelectorAll('.card').forEach((x,i)=>{if(!puzzle.cards[i].ok){x.textContent='?';x.classList.remove('open');}}); puzzle.lock=false; },600); err(); }
+        });
+      } else m.querySelectorAll('.choice').forEach(b => b.onclick = () => Number(b.dataset.i) === puzzle.correct ? solved() : err());
+    }
+
+    function err() { state.errors++; loseLife('Špatná volba!'); }
+    function loseLife(msg) { state.lives--; save(); hud(); toast(`${msg} (-1 ☥)`); if (state.lives <= 0) { clearInterval(timerId); openAd(true); } }
+    function solved() {
+      state.score += 100 + state.timeLeft * 2;
+      if (isBoss(state.level) && state.bossSub < 4) { state.bossSub++; state.timeLeft += 10; save(); hud(); toast(`+10 s (${state.bossSub}/5)`); return openPuzzle(); }
+      clearInterval(timerId);
+      if (state.errors === 0) { state.hints++; toast('Bez chyby! +1 nápověda 𓂀'); } else toast('Katakomba otevřena!');
+      state.level = Math.min(MAX_LEVEL, state.level + 1); state.bossSub = 0; save();
+      document.getElementById('backdrop').classList.remove('open'); buildWall(); hud();
+    }
+
+    function openNick() {
+      const bd = document.getElementById('backdrop'), m = document.getElementById('modal');
+      m.innerHTML = `<h3>Přezdívka</h3><input id="ni" value="${state.nickname}" placeholder="Např. Anubis" style="width:100%;padding:10px;border-radius:10px;background:#160e08;color:var(--text);border:1px solid var(--gold)" /><button class="btn primary" id="ns" style="width:100%;margin-top:10px;padding:12px">Uložit</button>`;
+      bd.classList.add('open');
+      document.getElementById('ns').onclick = () => { const v = document.getElementById('ni').value.trim().slice(0,20); if(!v) return toast('Zadej přezdívku'); state.nickname=v; save(); hud(); bd.classList.remove('open'); startLevel(state.level); };
+    }
+
+    function openAd(over=false) {
+      const bd = document.getElementById('backdrop'), m = document.getElementById('modal');
+      m.innerHTML = `<h3>${over?'Došly životy':'Doplnit životy'}</h3><p style="color:var(--muted)">Simulovaná reklama doplní 3 životy.</p><button class="btn ok" id="wa" style="width:100%;padding:12px">Přehrát (3s)</button><button class="btn" id="ca" style="width:100%;margin-top:8px">Zavřít</button>`;
+      bd.classList.add('open');
+      document.getElementById('ca').onclick = () => bd.classList.remove('open');
+      document.getElementById('wa').onclick = () => { let s=3; const b=document.getElementById('wa'); b.disabled=true; const iv=setInterval(()=>{ b.textContent=`${s}s`; if(--s<0){clearInterval(iv);state.lives=3;save();hud();bd.classList.remove('open');toast('Životy doplněny');}},1000); };
+    }
+
+    function openFriends() {
+      const bd = document.getElementById('backdrop'), m = document.getElementById('modal');
+      const code = btoa(unescape(encodeURIComponent(JSON.stringify({n:state.nickname||'Hráč',l:state.level,s:state.score}))));
+      const rows = [{n:(state.nickname||'Ty')+' (ty)',l:state.level,s:state.score},...state.friends].sort((a,b)=>b.l-a.l||b.s-a.s);
+      m.innerHTML = `<h3>Přátelé</h3><textarea readonly style="width:100%;height:50px;background:#140c07;color:var(--gold2);border:1px solid var(--gold);border-radius:8px">${code}</textarea><input id="fc" placeholder="Kód kamaráda..." style="width:100%;padding:8px;margin-top:6px;border-radius:8px;background:#140c07;color:var(--text);border:1px solid rgba(244,196,78,.4)" /><button class="btn" id="af" style="width:100%;margin-top:6px">Přidat</button><div style="margin-top:10px">${rows.map((r,i)=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)"><span>#${i+1} ${r.n}</span><strong>Úr. ${r.l} • ${r.s} b</strong></div>`).join('')}</div><button class="btn" id="cf" style="width:100%;margin-top:8px">Zavřít</button>`;
+      bd.classList.add('open');
+      document.getElementById('cf').onclick = () => bd.classList.remove('open');
+      document.getElementById('af').onclick = () => { try { const p=JSON.parse(decodeURIComponent(escape(atob(document.getElementById('fc').value.trim())))); if(!p.n||!p.l) throw 0; state.friends.push({n:String(p.n).slice(0,20),l:Number(p.l)||1,s:Number(p.s)||0}); save(); toast('Přidáno'); openFriends(); } catch { toast('Neplatný kód'); } };
+    }
+
+    document.getElementById('btnEnter').onclick = () => startLevel(state.level);
+    document.getElementById('btnAd').onclick = () => openAd(false);
+    document.getElementById('btnFriends').onclick = openFriends;
+    buildWall(); hud();
+  </script>
+</body>
+</html>
